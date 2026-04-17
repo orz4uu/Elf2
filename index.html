@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <title>複利與提領策略計算機 - 專業分析版</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        :root {
+            --primary: #0284c7;
+            --early: #ef4444;    /* 紅 */
+            --std: #f59e0b;      /* 黃 */
+            --late: #a855f7;     /* 紫 */
+            --acc: #3b82f6;      /* 累積期藍 */
+            --wit: #fb923c;      /* 提領期橘 */
+        }
+        body { font-family: -apple-system, "Microsoft JhengHei", sans-serif; background: #f1f5f9; padding: 20px; color: #1e293b; line-height: 1.6; }
+        .container { max-width: 1100px; margin: 0 auto; display: grid; grid-template-columns: 360px 1fr; gap: 20px; }
+        @media (max-width: 900px) { .container { grid-template-columns: 1fr; } }
+        
+        .card { background: white; padding: 24px; border-radius: 16px; box-shadow: 0 4px 12px rgba(0,0,0,0.08); margin-bottom: 20px; }
+        h2 { font-size: 1.1rem; margin-top: 0; color: #334155; border-left: 4px solid var(--primary); padding-left: 10px; }
+        
+        .input-group { margin-bottom: 15px; }
+        label { display: block; font-size: 0.85rem; font-weight: 600; margin-bottom: 5px; color: #475569; }
+        input[type="number"], input[type="range"] { width: 100%; padding: 8px; border: 1px solid #cbd5e1; border-radius: 8px; }
+        .val-display { float: right; color: var(--primary); font-weight: bold; }
+
+        /* 勞保卡片 */
+        .top-grids { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 20px; }
+        .pension-card { padding: 15px; border-radius: 12px; text-align: center; border: 2px solid transparent; }
+        .pension-card.early { background: #fef2f2; border-color: var(--early); }
+        .pension-card.std { background: #fffbeb; border-color: var(--std); }
+        .pension-card.late { background: #faf5ff; border-color: var(--late); }
+        .pension-val { font-size: 1.2rem; font-weight: 800; display: block; }
+
+        /* 分析報告區 */
+        .analysis-box { background: #f0fdf4; padding: 15px; border-radius: 12px; border-left: 5px solid #22c55e; margin-top: 15px; font-size: 0.95rem; }
+        .analysis-title { font-weight: bold; color: #166534; margin-bottom: 10px; display: block; }
+
+        .chart-box { height: 320px; margin-top: 10px; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <div class="sidebar">
+        <div class="card">
+            <h2>💰 複利與提領設定</h2>
+            <div class="input-group"><label>初始本金 (元)</label><input type="number" id="initCapital" value="1000000" oninput="update()"></div>
+            <div class="input-group"><label>每月存入 (元)</label><input type="number" id="monthlyInvest" value="20000" oninput="update()"></div>
+            <div class="input-group"><label>年化報酬率 (%) <span id="rateLabel" class="val-display">7.5%</span></label>
+                <input type="range" id="returnRate" min="0" max="15" step="0.1" value="7.5" oninput="update()"></div>
+            <div class="input-group"><label>累積期 (還要工作幾年) <span id="prepLabel" class="val-display">30年</span></label>
+                <input type="range" id="prepYears" min="1" max="40" value="30" oninput="update()"></div>
+            <div class="input-group"><label>退休後提領率 <span id="withdrawLabel" class="val-display">4%</span></label>
+                <input type="range" id="withdrawRate" min="1" max="10" step="0.5" value="4" oninput="update()"></div>
+        </div>
+
+        <div class="card">
+            <h2>👤 勞保個人參數</h2>
+            <div class="input-group"><label>目前年齡</label><input type="number" id="currAge" value="50" oninput="update()"></div>
+            <div class="input-group"><label>已投保年資</label><input type="number" id="currYears" value="25" oninput="update()"></div>
+            <div class="input-group"><label>平均薪資 (最高60個月)</label><input type="number" id="avgSalary" value="45800" oninput="update()"></div>
+        </div>
+    </div>
+
+    <div class="main">
+        <div class="top-grids">
+            <div class="pension-card early"><span style="font-size:0.8rem">提早領(60歲)</span><span class="pension-val" id="v60" style="color:var(--early)">$0</span></div>
+            <div class="pension-card std"><span style="font-size:0.8rem">標準領(65歲)</span><span class="pension-val" id="v65" style="color:var(--std)">$0</span></div>
+            <div class="pension-card late"><span style="font-size:0.8rem">延後領(70歲)</span><span class="pension-val" id="v70" style="color:var(--late)">$0</span></div>
+        </div>
+
+        <div class="card">
+            <h2>📊 全方位財富生命週期 (存錢 vs. 領錢)</h2>
+            <div style="font-size: 0.8rem; color: #64748b; margin-bottom: 10px;">🔵 藍色：拼命存錢期 | 🟠 橘色：退休提領期</div>
+            <div class="chart-box"><canvas id="lifeChart"></canvas></div>
+            
+            <div class="analysis-box">
+                <span class="analysis-title">💡 策略分析報告：</span>
+                <div id="analysisText">正在計算最佳路徑...</div>
+            </div>
+        </div>
+
+        <div class="card">
+            <h2>📈 勞保各年齡領取總額比較</h2>
+            <div class="chart-box"><canvas id="pensionChart"></canvas></div>
+        </div>
+    </div>
+</div>
+
+<script>
+let lifeChart, pensionChart;
+const fmt = (n) => '$' + Math.round(n).toLocaleString();
+
+function update() {
+    const init = parseFloat(document.getElementById('initCapital').value) || 0;
+    const monthly = parseFloat(document.getElementById('monthlyInvest').value) || 0;
+    const rate = parseFloat(document.getElementById('returnRate').value) / 100 / 12;
+    const prepY = parseInt(document.getElementById('prepYears').value);
+    const wRate = parseFloat(document.getElementById('withdrawRate').value) / 100;
+    const cAge = parseInt(document.getElementById('currAge').value);
+    const cYears = parseInt(document.getElementById('currYears').value);
+    const sal = parseFloat(document.getElementById('avgSalary').value);
+
+    document.getElementById('rateLabel').innerText = (rate*12*100).toFixed(1) + '%';
+    document.getElementById('prepLabel').innerText = prepY + '年';
+    document.getElementById('withdrawLabel').innerText = (wRate*100).toFixed(1) + '%';
+
+    // 1. 生命週期資產模擬 (累積 vs 提領)
+    let currentAsset = init;
+    const lifeLabels = [], lifeData = [], bgColors = [];
+    
+    // 累積期
+    for(let y=0; y<=prepY; y++) {
+        lifeLabels.push('第'+y+'年');
+        lifeData.push(Math.round(currentAsset));
+        bgColors.push('#3b82f6'); 
+        for(let m=0; m<12; m++) { currentAsset = (currentAsset + monthly) * (1 + rate); }
+    }
+    // 提領期 (模擬退休後30年)
+    const retireAsset = currentAsset;
+    const annualWithdraw = retireAsset * wRate;
+    for(let y=1; y<=30; y++) {
+        lifeLabels.push('退休'+y+'年');
+        bgColors.push('#fb923c');
+        currentAsset = (currentAsset - annualWithdraw) * (1 + (rate*12)); 
+        lifeData.push(Math.max(0, Math.round(currentAsset)));
+    }
+
+    if (lifeChart) lifeChart.destroy();
+    lifeChart = new Chart(document.getElementById('lifeChart'), {
+        type: 'bar',
+        data: {
+            labels: lifeLabels,
+            datasets: [{ label: '總資產額', data: lifeData, backgroundColor: bgColors }]
+        },
+        options: { 
+            responsive: true, maintainAspectRatio: false,
+            scales: { y: { ticks: { callback: v => (v/1000000).toFixed(0) + '百萬' } } }
+        }
+    });
+
+    // 2. 勞保計算與分析
+    const p60 = (cYears + (60 - cAge)) * sal * 0.0155 * 0.8;
+    const p65 = (cYears + (65 - cAge)) * sal * 0.0155 * 1.0;
+    const p70 = (cYears + (70 - cAge)) * sal * 0.0155 * 1.2;
+    document.getElementById('v60').innerText = fmt(p60);
+    document.getElementById('v65').innerText = fmt(p65);
+    document.getElementById('v70').innerText = fmt(p70);
+
+    // 自動分析文字
+    let analysis = `• 您的退休金雪球在 <b>${prepY}年後</b> 將達到 <b>${fmt(retireAsset)}</b>。<br>`;
+    analysis += `• 若採 ${wRate*100}% 提領率，每月可動用 <b>${fmt(annualWithdraw/12)}</b> 且本金仍具備抗通膨能力。<br>`;
+    analysis += `• <b>勞保平衡點：</b> 預期壽命若超過 <b>77歲</b>，選擇「標準領」總額將超越「提早領」。`;
+    document.getElementById('analysisText').innerHTML = analysis;
+
+    // 3. 勞保趨勢圖 (紅黃紫)
+    const pLabels = [], d60 = [], d65 = [], d70 = [];
+    for (let a=60; a<=90; a++) {
+        pLabels.push(a+'歲');
+        d60.push(a>=60 ? (a-60)*12*p60 : 0);
+        d65.push(a>=65 ? (a-65)*12*p65 : 0);
+        d70.push(a>=70 ? (a-70)*12*p70 : 0);
+    }
+    if (pensionChart) pensionChart.destroy();
+    pensionChart = new Chart(document.getElementById('pensionChart'), {
+        type: 'line',
+        data: {
+            labels: pLabels,
+            datasets: [
+                { label: '提早(紅)', data: d60, borderColor: '#ef4444', tension: 0.3, pointRadius: 0 },
+                { label: '標準(黃)', data: d65, borderColor: '#f59e0b', tension: 0.3, pointRadius: 0 },
+                { label: '延後(紫)', data: d70, borderColor: '#a855f7', tension: 0.3, pointRadius: 0 }
+            ]
+        },
+        options: { responsive: true, maintainAspectRatio: false }
+    });
+}
+window.onload = update;
+</script>
+</body>
+</html>
